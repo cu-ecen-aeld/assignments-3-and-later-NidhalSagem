@@ -1,5 +1,11 @@
 #include "systemcalls.h"
-
+#include <stdlib.h>
+#include <stdbool.h>
+#include <stdarg.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <fcntl.h>
 /**
  * @param cmd the command to execute with system()
  * @return true if the command in @param cmd was executed
@@ -16,8 +22,13 @@ bool do_system(const char *cmd)
  *   and return a boolean true if the system() call completed with success
  *   or false() if it returned a failure
 */
-
+if (!system(cmd)) {
+    //printf("Command executed successfully!\n");
     return true;
+} else {
+    //printf("Command failed.\n");
+    return false;
+}
 }
 
 /**
@@ -59,6 +70,27 @@ bool do_exec(int count, ...)
  *
 */
 
+    pid_t pid = fork();
+    if (pid < 0) {
+        perror("Fork failed");
+        return false;
+    } else if (pid == 0) {
+        // Child process
+        execv(command[0], command);
+        // If execv fails
+        perror("Execv failed");
+        exit(1);//or exit(EXIT_FAILURE);
+    } else {
+        // Parent process
+        int status;
+        if (wait(&status) == -1) {
+            perror("Wait failed");
+            return false;
+        }
+        return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    }
+
+
     va_end(args);
 
     return true;
@@ -82,7 +114,9 @@ bool do_exec_redirect(const char *outputfile, int count, ...)
     command[count] = NULL;
     // this line is to avoid a compile warning before your implementation is complete
     // and may be removed
-    command[count] = command[count];
+    // command[count] = command[count];
+    va_end(args);
+
 
 
 /*
@@ -93,7 +127,30 @@ bool do_exec_redirect(const char *outputfile, int count, ...)
  *
 */
 
-    va_end(args);
+    pid_t pid = fork();
+    if (pid < 0) {
+        perror("Fork failed");
+        return false;
+    } else if (pid == 0) {
+        
+        int fd = open(outputfile, O_WRONLY|O_TRUNC|O_CREAT, 0644);
+        if (fd < 0) { perror("open"); abort(); }
+        // Redirect stdout to file
+        if (dup2(fd, STDOUT_FILENO) < 0) {
+            close(fd);
+            exit(EXIT_FAILURE);
+        }
 
-    return true;
+        close(fd);
+        execv(command[0], command);
+        // If execv returns, it failed
+        exit(EXIT_FAILURE);
+    } else {
+        // Parent process
+        int status;
+        if (waitpid(pid, &status, 0) == -1) {
+            return false;
+        }
+        return (WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    }
 }
